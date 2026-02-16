@@ -1,0 +1,83 @@
+
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+from src.graph import create_research_graph
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+app = FastAPI(
+    title="AI Research Assistant",
+    description="Agentic AI system for automated research",
+    version="1.0.0"
+)
+
+# Initialize the graph
+research_graph = create_research_graph()
+
+class ResearchRequest(BaseModel):
+    question: str
+    
+class ResearchResponse(BaseModel):
+    question: str
+    report: str
+    steps_completed: int
+    messages: list[str]
+
+@app.get("/")
+def root():
+    return {
+        "message": "AI Research Assistant API",
+        "status": "healthy",
+        "endpoints": {
+            "research": "/research (POST)",
+            "health": "/health (GET)"
+        }
+    }
+
+@app.get("/health")
+def health_check():
+    return {"status": "ok", "service": "ai-research-assistant"}
+
+@app.post("/research", response_model=ResearchResponse)
+async def conduct_research(request: ResearchRequest):
+    """
+    Main endpoint: Conduct research on a question
+    """
+    try:
+        # Initial state
+        initial_state = {
+            "question": request.question,
+            "research_plan": [],
+            "research_results": [],
+            "final_report": "",
+            "current_step": 0,
+            "messages": []
+        }
+        
+        # Run the research graph
+        result = research_graph.invoke(initial_state)
+        
+        return ResearchResponse(
+            question=request.question,
+            report=result["final_report"],
+            steps_completed=result["current_step"],
+            messages=result["messages"]
+        )
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/status")
+def get_status():
+    """Check if OpenAI API key is configured"""
+    api_key = os.getenv("OPENAI_API_KEY")
+    return {
+        "openai_configured": bool(api_key),
+        "api_key_length": len(api_key) if api_key else 0
+    }
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)
